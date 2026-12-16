@@ -4,7 +4,7 @@ import {
   escapeMarkdown, type Client,
 } from 'discord.js';
 import type { Delivery, Store } from './store.ts';
-import { resolveChannel, type Channel } from './youtube.ts';
+import { channelProfiles, type Channel } from './youtube.ts';
 import { loadVideo, type Video } from './video.ts';
 
 function excerpt(description = '') {
@@ -26,8 +26,9 @@ function videoInfo(video: Video) {
     const seconds = String(video.seconds % 60).padStart(2, '0');
     parts.push(hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`);
   }
-  if (Number(video.views) > 0 && video.status !== 'upcoming') {
-    parts.push(`${Number(video.views).toLocaleString('en-US')} ${Number(video.views) === 1 ? 'view' : 'views'}`);
+  const views = Number(video.views);
+  if (views > 0 && video.status !== 'upcoming') {
+    parts.push(`${views.toLocaleString('en-US')} ${views === 1 ? 'view' : 'views'}`);
   }
   return parts.join('   •   ') || 'YouTube';
 }
@@ -65,7 +66,7 @@ export function deliveryWorker(client: Client, store: Store) {
   return async function deliver() {
     if (running || !client.isReady()) return;
     running = true;
-    const profiles = new Map<string, Channel | null>();
+    const profileFor = channelProfiles(store);
     let previous: { id: string; video: Video } | undefined;
     try {
       while (client.isReady()) {
@@ -75,11 +76,9 @@ export function deliveryWorker(client: Client, store: Store) {
           const channel = await client.channels.fetch(job.destination);
           if (!channel?.isSendable()) throw new Error('Destination unavailable');
           const [profile, video] = await Promise.all([
-            profiles.has(job.source) ? profiles.get(job.source)! : resolveChannel(job.source),
+            profileFor(job.source),
             previous?.id === job.video ? previous.video : loadVideo(job),
           ]);
-          if (profile && !profiles.has(job.source)) store.remember(profile);
-          profiles.set(job.source, profile);
           previous = { id: job.video, video };
           // An unsubscribe can cancel this delivery during the network requests.
           if (!store.pending(job)) continue;

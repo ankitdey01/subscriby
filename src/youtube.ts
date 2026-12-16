@@ -1,4 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
+import type { Store } from './store.ts';
 
 export type Upload = {
   source: string;
@@ -18,6 +19,21 @@ export type Channel = {
 };
 
 const channelId = /^UC[\w-]{22}$/;
+
+// Reuse one lookup per creator within a delivery batch or a pagination session.
+export function channelProfiles(store: Store) {
+  const profiles = new Map<string, Promise<Channel | null>>();
+  return function lookup(source: string) {
+    const cached = profiles.get(source);
+    if (cached) return cached;
+    const request = resolveChannel(source).then(profile => {
+      if (profile) store.remember(profile);
+      return profile;
+    });
+    profiles.set(source, request);
+    return request;
+  };
+}
 
 async function publicChannel(value: string, id: boolean): Promise<Channel | null> {
   const path = id ? 'channel/' + value : '@' + encodeURIComponent(value.slice(1));

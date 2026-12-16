@@ -3,7 +3,7 @@ import {
   SlashCommandBuilder, escapeMarkdown, type ChatInputCommandInteraction,
 } from 'discord.js';
 import type { Store } from '../store.ts';
-import { resolveChannel, type Channel } from '../youtube.ts';
+import { channelProfiles, resolveChannel } from '../youtube.ts';
 import { paginate } from '../paginate.ts';
 import { replyEmbed } from '../reply.ts';
 
@@ -74,15 +74,11 @@ export const subscriptions = {
       const text = total ? `🔎 Choose a page from 1 to ${total}.` : '📡 No subscriptions yet. Use /subscribe to add one.';
       return interaction.reply({ ...replyEmbed(text), flags: MessageFlags.Ephemeral });
     }
-    const profiles = new Map<string, Promise<Channel | null>>();
+    const profileFor = channelProfiles(store);
     return paginate(interaction, total, async index => {
       const lines = await Promise.all(rows.slice(index * 10, index * 10 + 10).map(async row => {
         const source = String(row.source);
-        if (!profiles.has(source)) profiles.set(source, resolveChannel(source).then(profile => {
-          if (profile) store.remember(profile);
-          return profile;
-        }));
-        const profile = await profiles.get(source);
+        const profile = await profileFor(source);
         const name = profile?.name ?? (row.name === source ? 'YouTube channel' : String(row.name));
         const label = escapeMarkdown(name.slice(0, 70));
         const status = Number(row.expires) > Date.now() ? '🟢' : '⏳';
