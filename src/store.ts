@@ -78,6 +78,10 @@ export class Store {
     return this.db.prepare('DELETE FROM routes WHERE guild = ? AND id = ?').run(guild, id).changes;
   }
 
+  removeDestination(destination: string) {
+    this.db.prepare('DELETE FROM routes WHERE destination = ?').run(destination);
+  }
+
   topic(key: string) {
     return this.db.prepare('SELECT * FROM leases WHERE key = ?').get(key) as Topic | undefined;
   }
@@ -106,6 +110,11 @@ export class Store {
   next() {
     return this.db.prepare(`SELECT deliveries.*, icon FROM deliveries JOIN topics USING(source)
       WHERE retry <= ? ORDER BY retry, published LIMIT 1`).get(Date.now()) as Delivery | undefined;
+  }
+
+  pending(job: Delivery) {
+    return this.db.prepare('SELECT 1 FROM deliveries WHERE destination = ? AND video = ? AND retry IS NOT NULL')
+      .get(job.destination, job.video);
   }
 
   finish(job: Delivery, success: boolean) {

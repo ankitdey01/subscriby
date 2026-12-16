@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits, escapeMarkdown, type Client,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits, RESTJSONErrorCodes,
+  escapeMarkdown, type Client,
 } from 'discord.js';
 import type { Delivery, Store } from './store.ts';
 import { resolveChannel, type Channel } from './youtube.ts';
@@ -80,6 +81,8 @@ export function deliveryWorker(client: Client, store: Store) {
           if (profile && !profiles.has(job.source)) store.remember(profile);
           profiles.set(job.source, profile);
           previous = { id: job.video, video };
+          // An unsubscribe can cancel this delivery during the network requests.
+          if (!store.pending(job)) continue;
           // YouTube can announce an upload before its thumbnail is available.
           if (!video.image && !job.attempts && Date.now() - job.published < 120_000) {
             store.finish(job, false);
@@ -89,6 +92,10 @@ export function deliveryWorker(client: Client, store: Store) {
           await channel.send(announcement(job, profile, video, !!attach));
           store.finish(job, true);
         } catch (error) {
+          if (error instanceof Error && 'code' in error && error.code === RESTJSONErrorCodes.UnknownChannel) {
+            store.removeDestination(job.destination);
+            continue;
+          }
           store.finish(job, false);
           console.error(`Delivery failed for ${job.video} in ${job.destination}`, error);
         }
