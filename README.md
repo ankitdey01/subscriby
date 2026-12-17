@@ -1,37 +1,108 @@
-# Release
+<div align="center">
 
-Release turns [YouTube push notifications](https://developers.google.com/youtube/v3/guides/push_notifications) into Discord announcements. Each embed links the creator and video, with a large thumbnail, a short description, runtime or stream status, views and publication time when available. Counts are a snapshot at posting time.
+# Subscriby
 
-## Run the bot
+**Announce new YouTube uploads, Shorts and livestreams in Discord.**
 
-1. Use Node.js 22.18+ and run `npm ci` after cloning. Node runs the TypeScript source and SQLite directly.
-2. Install your [Discord application](https://discord.com/developers/applications) with the `bot` and `applications.commands` scopes. Give it **View Channel**, **Send Messages**, and **Embed Links** in each destination. Grant **Attach Files** to upload the thumbnail with the post. Otherwise Discord fetches the image from YouTube. No privileged intents are needed.
-3. Expose the bot through an HTTPS reverse proxy or tunnel. Forward public GET and POST requests under `/websub/` to the local HTTP server on port 3000. Preserve the path, query string, raw body and `X-Hub-Signature` header. Exclude this route from interactive login screens.
-4. Copy `.env.example` to `.env` if needed. Fill in the following settings and run `npm start`.
+[![Node.js 22.18 or later](https://img.shields.io/badge/Node.js-22.18%2B-43853d?logo=nodedotjs&logoColor=white)](package.json)
+[![discord.js 14](https://img.shields.io/badge/discord.js-14-5865f2?logo=discord&logoColor=white)](src/client.ts)
+[![Storage SQLite](https://img.shields.io/badge/storage-SQLite-225779?logo=sqlite)](src/store.ts)
 
-| Setting | Value |
+[Setup](#setup) · [Commands](#commands) · [Delivery](#delivery) · [Troubleshooting](#troubleshooting)
+
+![YouTube sends an upload to Subscriby, which verifies it and queues an announcement for the Discord releases channel.](.github/delivery.gif)
+
+</div>
+
+Pick a creator and a Discord channel. Subscriby listens for [YouTube push notifications](https://developers.google.com/youtube/v3/guides/push_notifications) and posts a [rich embed](src/announcement.ts) with a thumbnail, a link to the video and a link to the creator. When available, it includes a short description, runtime or stream status, views and publication time.
+
+## Setup
+
+You need **Node.js 22.18+**, a Discord application and a public HTTPS endpoint. Node runs the TypeScript source directly and provides SQLite.
+
+### 1. Install the bot
+
+```sh
+git clone https://github.com/ankitdey01/subscriby.git
+cd subscriby
+npm ci
+cp .env.example .env
+```
+
+In the [Discord Developer Portal](https://discord.com/developers/applications), install your app on the server with the `bot` and `applications.commands` scopes. No privileged intents are required.
+
+- Grant **View Channel**, **Send Messages** and **Embed Links** in each destination.
+- Add **Attach Files** to upload thumbnails directly. Otherwise Discord fetches them from YouTube.
+
+### 2. Connect YouTube
+
+Forward public **GET** and **POST** requests under `/websub/` through an HTTPS reverse proxy or tunnel to the bot on port `3000`. Preserve the path, query string, raw request body and `X-Hub-Signature` header. The hub must be able to reach this route without a login screen.
+
+Fill in [the example settings](.env.example) in your local `.env`.
+
+| Variable | What to enter |
 | --- | --- |
-| `BOT_TOKEN` | Token from the Discord application's Bot tab |
-| `PUBLIC_URL` | Public HTTPS origin such as `https://release.example.com`, without a path |
-| `PORT` | Local HTTP port, default `3000` |
-| `YOUTUBE_API_KEY` | Optional [YouTube Data API v3](https://developers.google.com/youtube/v3/docs/videos/list) key to prefer the official API for video details and channel profiles |
+| `BOT_TOKEN` | Token from the **Bot** tab in Discord |
+| `PUBLIC_URL` | HTTPS origin only, e.g. `https://bot.example.com`. The bot adds the callback path. |
+| `PORT` | Local HTTP port, defaults to `3000` |
+| `YOUTUBE_API_KEY` | Optional [YouTube Data API v3](https://developers.google.com/youtube/v3/docs/videos/list) key for video details and channel profiles |
 
-Use one running instance and persistent storage for `release.sqlite` and its sidecar files. Keep the database, callback paths and credentials private. Restart after changing the public URL.
+> [!IMPORTANT]
+> Run one instance with persistent storage for `release.sqlite` and its sidecar files. Keep the database, callback paths and credentials private. Restart after changing `PUBLIC_URL`.
 
-## Discord commands
+### 3. Try a subscription
 
-Anyone can run `/ping` to get `pong`. The other commands require **Manage Server**. Startup registers all four commands globally and preserves unrelated commands.
+Run `npm start`. Startup registers four global commands and preserves unrelated commands. In Discord, try `/ping`, then use your creator handle and destination in place of these examples.
 
-- `/subscribe youtube:UC… destination:#releases` adds a destination. Paste a channel ID, `@handle`, or YouTube channel or handle URL.
-- `/subscriptions` shows 10 subscriptions per private embed. 🟢 means verified and ⏳ means awaiting verification. Use the optional `page` parameter to jump to a page, then navigate with the buttons. The controls expire after five minutes or when you press ✖️.
-- `/unsubscribe id:1` removes that destination. The bot unsubscribes from the YouTube feed when the last destination is removed.
+```text
+/subscribe youtube:@studio destination:#releases
+/subscriptions
+```
 
-If a subscription stays pending, check the channel ID, proxy routing and bot logs. Without an API key, Release reads public YouTube channel pages. These can change or be unavailable. New subscriptions need a successful lookup. Lists and alerts fall back to saved names or the upload feed. Counts reflect what YouTube publishes and may be rounded or hidden.
+Wait for 🟢, then publish a new public upload. Edit its title to check that Discord still has just one announcement.
 
-## Delivery behavior
+## Commands
 
-The bot checks signatures, ignores videos published before subscription, and saves each video ID per Discord destination. Videos, Shorts and livestreams all use the same feed. A scheduled stream can appear before it goes live. The bot announces the first eligible notification for that video, without a second alert at stream start.
+Anyone can use `/ping` to get `pong`. The other commands require **Manage Server**.
 
-Incoming notifications trigger delivery immediately. Every 15 seconds the bot checks local SQLite for pending renewals and retries. It renews at 80% of the lease and retries failed Discord sends with increasing delays up to one hour. There is no YouTube polling or historical backfill. Uploads missed during an outage depend on the hub retrying delivery.
+| Command | What it does |
+| --- | --- |
+| `/subscribe youtube:@studio destination:#releases` | Send a creator’s uploads to a text or announcement channel. Also accepts a channel ID, channel URL or handle URL. |
+| `/subscriptions page:2` | Show ten subscriptions privately. Omit the page to start at the beginning. 🟢 means verified and ⏳ means pending. |
+| `/unsubscribe id:1` | Remove the numbered destination from the list. Removing the last destination stops the feed subscription. |
 
-Run `npm test` and `npm run typecheck` offline. To check a live installation, wait for 🟢, publish a new public upload, and verify that editing its title doesn't post another announcement.
+The list buttons expire after five minutes or when you press ✖️.
+
+## Delivery
+
+[WebSub](src/websub.ts) verifies the signature and triggers delivery on arrival. [SQLite](src/store.ts) tracks each video ID per destination, so a title edit won’t trigger a second post. A scheduled stream can be announced before it starts. Going live won’t trigger another alert for that video.
+
+Every 15 seconds the bot checks **local work** for retries and renewals. It renews subscriptions at 80% of the lease and retries failed Discord sends with increasing delays of up to one hour.
+
+> [!NOTE]
+> Subscriby skips uploads published before subscription. It doesn’t poll YouTube or backfill history. Recovery after downtime depends on the hub retrying missed notifications.
+
+## Troubleshooting
+
+<details>
+<summary><strong>The subscription stays pending</strong></summary>
+
+Check the channel ID and bot logs. Verify that the hub’s GET verification request reaches the bot with its query string intact. If the public tunnel URL changed, update `PUBLIC_URL` and restart.
+
+</details>
+
+<details>
+<summary><strong>Channel lookup fails or counts look stale</strong></summary>
+
+Without an API key, the bot reads public YouTube pages, which can change or become unavailable. A new subscription needs a successful lookup. Existing lists and alerts can fall back to saved names or the upload feed. Counts may be hidden or rounded and reflect the time of posting.
+
+</details>
+
+## Development
+
+After installing dependencies, both checks run offline.
+
+```sh
+npm test
+npm run typecheck
+```
